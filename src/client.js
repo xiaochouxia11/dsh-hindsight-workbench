@@ -100,6 +100,13 @@ window.__ModuleLoader__.load({
 .hbm .skill-top b{font-size:13.5px;font-weight:650;line-height:1.45;word-break:break-word}
 .hbm .skill-card p{margin:0;font-size:12.5px;line-height:1.6;color:var(--hbm-muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:calc(1.6em * 2);flex:none}
 .hbm .skill-id{flex:none;margin-top:auto;font-size:11px;color:var(--hbm-faint);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hbm .ev-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.hbm .ev{display:inline-flex;align-items:center;max-width:100%;padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.7;border:1px solid var(--hbm-line);background:var(--hbm-sunken);color:var(--hbm-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hbm .ev.passed{border-color:rgba(22,163,74,.35);color:#15803d;background:rgba(22,163,74,.08)}
+.hbm .ev.failed{border-color:rgba(220,38,38,.35);color:#b91c1c;background:rgba(220,38,38,.07)}
+.hbm .review{display:flex;flex-direction:column;gap:4px;padding:8px 0;border-top:1px solid var(--hbm-line)}
+.hbm .review:first-of-type{border-top:0}
+@media (prefers-color-scheme:dark){.hbm .ev.passed{color:#86efac}.hbm .ev.failed{color:#fca5a5}}
 .hbm .scopes{display:inline-flex;align-self:flex-start;gap:2px;padding:3px;border:1px solid var(--hbm-line);border-radius:11px;background:var(--hbm-sunken)}
 .hbm .scopes button{height:28px;padding:0 12px;border-radius:8px;font-size:12.5px;color:var(--hbm-muted);transition:background .16s,color .16s,box-shadow .16s}
 .hbm .scopes button:hover{color:var(--hbm-text)}
@@ -374,34 +381,84 @@ window.__ModuleLoader__.load({
 
           const kinds = { correction: '纠正', preference: '偏好', instruction: '重复指令', workflow: '验证流程' };
           const states = { durable: '已记住', candidate: '待积累', ready: '可提炼', adopted: '已采用' };
-          const steps = { inspect: '检查现有状态', edit: '实施修改', build: '构建', test: '运行测试', check: '运行静态检查' };
+          const steps = { inspect: '检查现有状态', edit: '实施修改', build: '构建', test: '运行测试', check: '运行静态检查', install: '安装到本机' };
+          const evidenceNames = { 'automatic-test': '自动测试', 'static-check': '静态检查', build: '构建', 'desktop-install': '本机安装' };
+          const evidenceOf = review => Array.isArray(review.evidence) ? review.evidence : [];
           const entries = data?.entries.filter(item => !!item.archived === showArchived) || [];
+          const reviewFor = item => (data?.reviews || []).find(review => item.steps && review.steps
+            && review.steps.join(',') === item.steps.join(','));
           return h('div', { className: 'box' }, h('h3', null, scope === 'global' ? '全局自动记忆' : '项目进化日志'),
             operationStatus(status),
             h('label', { className: 'check-option' }, h('input', { type: 'checkbox', checked: showArchived,
               onChange: event => setShowArchived(event.target.checked) }), '查看归档'),
-            ...(entries.length ? entries.map(item => h('article', { className: 'box', key: item.id },
-              h('p', null, kinds[item.kind] + ' · ' + states[item.status] + ' · ' + item.sources.length + ' 个会话'),
-              h('p', { className: 'prose' }, item.text),
-              item.previous ? h('p', { className: 'skills-note' }, '旧记录 · ' + item.previous) : null,
-              h('details', null, h('summary', null, '查看证据'),
-                ...item.sources.map(source => h('p', { key: source.id }, source.date.slice(0, 10) + ' · ' + source.id))),
-              canDraft && !item.archived && item.status === 'ready' ? h('button', { type: 'button', className: 'btn',
-                onClick: () => onDraft({
-                  evidence: { id: item.id, scopeLabel: ('项目流程 · ' + bank).slice(0, 64), learningBank: bank,
-                    text: item.text + '。独立验证：' + item.sources.map(source => source.id).join('、') },
-                  name: 'workflow-' + item.id.slice(0, 10),
-                  description: item.text,
-                  body: '## 操作步骤\n\n' + item.steps.map((step, i) => (i + 1) + '. ' + steps[step]).join('\n'),
-                  includeEvidence: true,
-                }) }, '打开 Skill 草稿') : null,
-              h('button', { type: 'button', className: 'btn', disabled: !!status.busy, onClick: () => archive(item) },
-                item.archived ? '恢复' : '归档'))) : [data ? h('p', { key: 'empty' }, '暂无记录。') : null]),
+            ...(entries.length ? entries.map(item => {
+              const review = reviewFor(item);
+              const evidence = review ? evidenceOf(review) : [];
+              return h('article', { className: 'box', key: item.id },
+                h('p', null, kinds[item.kind] + ' · ' + states[item.status] + ' · ' + item.sources.length + ' 个会话'),
+                h('p', { className: 'prose' }, item.text),
+                item.previous ? h('p', { className: 'skills-note' }, '旧记录 · ' + item.previous) : null,
+                evidence.length ? h('div', { className: 'ev-chips' }, ...evidence.map((entry, index) => h('span', {
+                  key: index, className: 'ev ' + (entry.outcome === 'passed' ? 'passed' : 'failed'),
+                }, (evidenceNames[entry.type] || entry.type) + ' ' + (entry.outcome === 'passed' ? '通过' : '失败') + (entry.source ? ' · ' + entry.source : '')))) : null,
+                review?.limits?.scope ? h('p', { className: 'skills-note' }, review.limits.scope) : null,
+                h('details', null, h('summary', null, '查看证据'),
+                  ...item.sources.map(source => h('p', { key: source.id }, source.date.slice(0, 10) + ' · ' + source.id))),
+                canDraft && !item.archived && item.status === 'ready' ? h('button', { type: 'button', className: 'btn',
+                  onClick: () => onDraft({
+                    evidence: { id: item.id, scopeLabel: ('项目流程 · ' + bank).slice(0, 64), learningBank: bank,
+                      text: item.text + '。独立验证：' + item.sources.map(source => source.id).join('、') },
+                    name: 'workflow-' + item.id.slice(0, 10),
+                    description: item.text,
+                    body: '## 操作步骤\n\n' + item.steps.map((step, i) => (i + 1) + '. ' + steps[step]).join('\n')
+                      + (evidence.length ? '\n\n## 验证依据\n\n' + evidence.map(entry => '- ' + (evidenceNames[entry.type] || entry.type) + '：' + (entry.outcome === 'passed' ? '通过' : '失败') + (entry.source ? '（' + entry.source + '）' : '') + (review.date ? ' · ' + review.date.slice(0, 10) : '')).join('\n')
+                        + '\n\n' + '范围：' + (review.limits?.scope || '只覆盖记录到的验证类型') : ''),
+                    includeEvidence: true,
+                  }) }, '打开 Skill 草稿') : null,
+                h('button', { type: 'button', className: 'btn', disabled: !!status.busy, onClick: () => archive(item) },
+                  item.archived ? '恢复' : '归档'));
+            }) : [data ? h('p', { key: 'empty' }, '暂无记录。') : null]),
             scope === 'project' && data?.reviews.length ? h('details', null, h('summary', null, '任务复盘'),
-              ...data.reviews.map(review => h('p', { key: review.id }, review.date.slice(0, 10) + ' · ' +
-                review.steps.map(step => steps[step]).join(' → ') + ' · ' +
-                (review.verified ? '有验证通过记录' : '缺少完整验证') +
-                (review.failed ? ' · ' + review.failed + ' 步失败，检查失败步骤后重新验证' : '')))) : null);
+              ...data.reviews.map(review => h('div', { key: review.id, className: 'review' },
+                h('p', null, review.date.slice(0, 10) + ' · ' + (review.steps || []).map(step => steps[step] || step).join(' → ')),
+                h('p', { className: 'skills-note' }, review.schema === 2 ? '包含命令与时间明细' : '旧记录：没有命令与时间明细，只有结束状态'),
+                evidenceOf(review).length ? h('div', { className: 'ev-chips' }, ...evidenceOf(review).map((entry, index) => h('span', {
+                  key: index, className: 'ev ' + (entry.outcome === 'passed' ? 'passed' : 'failed'),
+                }, (evidenceNames[entry.type] || entry.type) + ' ' + (entry.outcome === 'passed' ? '通过' : '失败')))) : null,
+                h('p', { className: 'skills-note' }, review.failed
+                  ? '有 ' + review.failed + ' 个验证失败；不能当作通过。'
+                  : review.verified ? '验证通过，但' + (review.limits?.scope || '只覆盖记录到的类型') : '缺少完整验证证据。'),
+                review.limits?.unverified?.length ? h('p', { className: 'skills-note' }, '未覆盖：' + review.limits.unverified.map(name => evidenceNames[name] || name).join('、')) : null))) : null,
+            scope === 'project' ? h(CrossTaskReview, { bank }) : null);
+        }
+
+        function CrossTaskReview({ bank }) {
+          const [state, setState] = React.useState({});
+          const [prompt, setPrompt] = React.useState('');
+          const route = '/api/hindsight-workbench?' + new URLSearchParams({ op: 'review', scope: 'project', bank });
+          async function run() {
+            setState({ busy: true });
+            try {
+              const data = await companionRequest(route + '&prompt=' + encodeURIComponent(prompt), undefined);
+              setState({ data });
+            } catch (error) { setState({ error: error.message }); }
+          }
+          const review = state.data;
+          const bucket = (title, rows) => h('div', { className: 'box' }, h('h3', null, title + ' · ' + rows.length),
+            rows.length ? rows.map((row, index) => h('div', { key: index, className: 'review' },
+              h('p', null, row.text),
+              h('p', { className: 'skills-note' }, (row.conditions || row.reason || '') + ' · ' + (row.source?.ref || '')))) : h('p', { className: 'skills-note' }, '没有这一类记录。'));
+          return h('div', { className: 'box' }, h('h3', null, '跨任务复盘'),
+            h('p', { className: 'skills-note' }, '按需汇总本机学习日志和任务复盘记录；不调用额外模型，也不读取 Hindsight 语义记忆。'),
+            h('div', { className: 'row' }, h('input', { value: prompt, placeholder: '可选：只复盘某个主题，例如「验收」',
+              onChange: event => setPrompt(event.target.value) }),
+            h('button', { type: 'button', className: 'btn', disabled: !!state.busy, onClick: run }, state.busy ? '复盘生成中…' : '生成复盘')),
+            operationStatus(state),
+            review ? h('div', null,
+              h('p', { className: 'skills-note' }, '来源：' + (review.source || 'local-journal') + ' · 生成于 ' + (review.generatedAt || '').slice(0, 19).replace('T', ' ') + ' · ' + (review.note || '')),
+              bucket('可验证事实', review.buckets?.facts || []),
+              bucket('推测', review.buckets?.inferences || []),
+              bucket('证据不足', review.buckets?.gaps || [])) : null);
         }
 
         function EvolutionWorkspace({ evidence, bank, scope, onDiscard, onCreated }) {

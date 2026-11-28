@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { updateLearning, getLearning, listLearningBanks, setLearningGlobalBank } from './learning.js';
+import { updateLearning, getLearning, listLearningBanks, setLearningGlobalBank, buildLocalReview } from './learning.js';
 
 export const name = 'dsh-hindsight-workbench';
 export const inject = ['connection'];
@@ -117,6 +117,15 @@ export function readLocal(pathname, signal, options = connectionOptions(), reque
   });
 }
 
+// Opt-in only (config allowReflect). Never called by the default review path.
+async function reflectRemote(prompt, bank, options) {
+  const raw = await readLocal(rootFor(bank) + '/reflect', undefined, options, { method: 'POST', body: { query: prompt }, timeoutMs: 20000 });
+  const pick = [raw?.answer, raw?.response, raw?.text, raw?.data?.answer, raw?.data?.text]
+    .find(value => typeof value === 'string' && value.trim());
+  if (!pick) throw new Error('反思接口未返回可读文本');
+  return { ok: true, text: pick.slice(0, 4000) };
+}
+
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const healthStatus = value => ['healthy','unhealthy','degraded'].includes(value) ? value : 'unknown';
 const documentHistoryKinds = new Set([
@@ -226,6 +235,17 @@ export function createHandler(read = readLocal, config = {}, inventory, skills =
         return json({data:{endpoint:options.endpoint,project:sourceFor('project'),global:sourceFor('global'),health:health.ok?{ok:true,status:health.data?.status||'unknown'}:health,
           banks:[{source:sourceFor('project'),...project},{source:sourceFor('global'),...global}],upstream,
           projectBinding:'configured',automaticDualInjection:false,writeEnabled:false,encoding:'utf-8-strict'},encoding:'utf-8-strict'});
+      }
+      if (op === 'review') {
+        if (scope !== 'project') return json({ error: '跨任务复盘只针对当前项目库；请选择项目库。' }, 400);
+        // Local-first: journal and review records only. Hindsight reflect stays opt-in and off by default.
+        const prompt = (params.get('prompt') || '').slice(0, 200);
+        const data = await buildLocalReview({ bank, globalBank, prompt });
+        if (params.get('reflect') === '1' && config.allowReflect === true && prompt) {
+          try { data.reflected = await reflectRemote(prompt, bank, options); }
+          catch (error) { data.reflected = { ok: false, error: failure(error).error }; }
+        }
+        return json({ data, source: sourceFor('project'), encoding: 'utf-8-strict', endpoint: options.endpoint, bank });
       }
       if (scope === 'both') {
         // Validate before dispatch; both bank windows use the same keyword and offset. No score fusion.
